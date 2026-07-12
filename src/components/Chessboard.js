@@ -13,22 +13,39 @@ import Square from './Square';
 import PromotionOverlay from './PromotionOverlay';
 import BoardLoadingSquare from './BoardLoadingSquare';
 import Arrow from './Arrow';
-
-const DEFAULT_BOARD_THEME = {
-  light: '#EEEED2',
-  dark: '#769656',
-  highlighted: '#ffeb3b',
-  moveFrom: 'rgba(118, 150, 86, 1)',
-  moveTo: 'rgba(81, 107, 56, 1)',
-  dot: 'rgba(0, 0, 0, 0.5)',
-  hintBorder: '#FF7F50',
-  hintGlow: 'rgba(255, 127, 80, 0.7)',
-  hintLightBg: '#FFEFD5',
-  hintDarkBg: '#FF8C69'
-};
+import { DEFAULT_BOARD_THEME } from '../chessboardColors';
+import {
+  transformBoardArray,
+  getSquareNotation,
+  fenToBoardArray,
+  createEmptyBoardArray,
+  applyMoveToBoardArray,
+  squareToIndices,
+} from '../boardUtils';
 
 const DEFAULT_TEXT_COLORS = {
   subtitleText: '#6B7280'
+};
+
+// Build a chess.js instance without letting a malformed FEN from the host app
+// crash the whole render tree. chess.js throws on invalid input (and, with
+// skipValidation, can even throw deep in its parser), so failures are caught
+// and reported; the caller decides on the fallback.
+const tryCreateChess = (fen) => {
+  try {
+    return new Chess(fen, { skipValidation: true });
+  } catch (e) {
+    if (typeof __DEV__ === 'undefined' || __DEV__) {
+      console.warn('dawikk-chessboard: could not parse FEN, ignoring it.', e?.message);
+    }
+    return null;
+  }
+};
+
+// Same as tryCreateChess but never returns null: on failure it falls back to
+// the standard starting position so the board always has something to render.
+const createChessOrDefault = (fen) => {
+  return tryCreateChess(fen) || new Chess();
 };
 
 const BOARD_ACTIONS = {
@@ -102,34 +119,7 @@ const boardReducer = (state, action) => {
   }
 };
 
-// Helper function to transform board array based on perspective
-const transformBoardArray = (originalArray, perspective) => {
-  const result = [];
-  
-  if (perspective === 'white') {
-    // For white: just copy as is
-    for (let i = 0; i < originalArray.length; i++) {
-      const row = [];
-      for (let j = 0; j < originalArray[i].length; j++) {
-        row.push(originalArray[i][j]);
-      }
-      result.push(row);
-    }
-  } else {
-    // For black: reverse rows and columns
-    for (let i = originalArray.length - 1; i >= 0; i--) {
-      const row = [];
-      for (let j = originalArray[i].length - 1; j >= 0; j--) {
-        row.push(originalArray[i][j]);
-      }
-      result.push(row);
-    }
-  }
-  
-  return result;
-};
-
-const LoadingBoardRow = React.memo(({ 
+const LoadingBoardRow = React.memo(({
   rowIndex, 
   perspective, 
   boardTheme,
@@ -187,14 +177,13 @@ const LoadingBoardRow = React.memo(({
 
 LoadingBoardRow.displayName = 'LoadingBoardRow';
 
-const OptimizedBoardRow = React.memo(({ 
-  row, 
-  rowIndex, 
-  handlers, 
-  boardState, 
-  perspective, 
+const OptimizedBoardRow = React.memo(({
+  row,
+  rowIndex,
+  handlers,
+  boardState,
+  perspective,
   circledSquares,
-  currentSquareSize,
   boardTheme,
   readonly,
   highlightedSquares,
@@ -203,11 +192,9 @@ const OptimizedBoardRow = React.memo(({
   onBlindSelect
 }) => {
   const squareNotations = useMemo(() => {
-    return Array.from({ length: 8 }, (_, colIndex) => {
-      return perspective === 'white'
-        ? `${String.fromCharCode(97 + colIndex)}${8 - rowIndex}`
-        : `${String.fromCharCode(104 - colIndex)}${rowIndex + 1}`;
-    });
+    return Array.from({ length: 8 }, (_, colIndex) =>
+      getSquareNotation(rowIndex, colIndex, perspective)
+    );
   }, [rowIndex, perspective]);
 
   return (
@@ -239,8 +226,6 @@ const OptimizedBoardRow = React.memo(({
             isCircled={circledSquares?.includes(squareNotation)}
             onGestureEvent={handlers.onGestureEvent}
             onHandlerStateChange={handlers.onHandlerStateChange}
-            perspective={perspective}
-            currentSquareSize={currentSquareSize}
             boardTheme={boardTheme}
             readonly={readonly}
             customHighlightColor={customHighlight?.color}
@@ -265,7 +250,6 @@ const SmoothChessboard = forwardRef((props, ref) => {
     isLoading = false,
     bestMove,
     arrows = [],
-    expectedMove,
     circledSquares = [],
     restrictToCircled = false,
     onRestrictedMoveAttempt,
@@ -280,7 +264,15 @@ const SmoothChessboard = forwardRef((props, ref) => {
     blindfoldMode = false,
     hiddenSquares = null,
     onBlindSelect = null,
+    // Skip-validation mode: bypass chess.js rules for custom variants. The
+    // board is driven by `customBoardArray` (an untransformed, rank-8-first
+    // 8x8 array) or, if absent, the piece placement in `fen`. Moves are not
+    // validated — every drop simply fires onMove and moves the piece locally.
+    skipValidation = false,
+    customBoardArray = null,
   } = props;
+
+  const skipMode = !!skipValidation;
 
   const activeBoardTheme = boardTheme || DEFAULT_BOARD_THEME;
   const activeTextColors = textColors || DEFAULT_TEXT_COLORS;
@@ -296,23 +288,42 @@ const SmoothChessboard = forwardRef((props, ref) => {
     promotionTo: ''
   });
 
-  const chessRef = useRef(new Chess(initialFen, {skipValidation: true}));
-  
+  // Untransformed (rank-8-first) source board for skipValidation mode. In the
+  // default (validated) mode chess.js is the source of truth instead.
+  const buildSkipSource = () => {
+    if (customBoardArray) return customBoardArray.map((r) => r.slice());
+    if (initialFen) return fenToBoardArray(initialFen);
+    return createEmptyBoardArray();
+  };
+
+  // Lazy ref init: the initializer passed to useRef runs on every render, so a
+  // bare `useRef(new Chess(...))` would build (and discard) a full chess.js
+  // instance each render. Guard it so it is built exactly once.
+  const chessRef = useRef(null);
+  if (chessRef.current === null) {
+    chessRef.current = createChessOrDefault(initialFen);
+  }
+
+  const skipSourceRef = useRef(null);
+  if (skipMode && skipSourceRef.current === null) {
+    skipSourceRef.current = buildSkipSource();
+  }
+
   const [boardArray, setBoardArray] = useState(() => {
-    if (chessRef.current) {
-      const originalArray = chessRef.current.board();
-      return transformBoardArray(originalArray, perspective);
-    } else {
-      return Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => null));
-    }
+    const source = skipMode
+      ? (skipSourceRef.current || buildSkipSource())
+      : chessRef.current.board();
+    return transformBoardArray(source, perspective);
   });
 
   const panValuesRef = useRef({});
   const lastMoveTimeRef = useRef(0);
   const boardDimensionsRef = useRef({ width: 0, height: 0 });
+  const hintTimerRef = useRef(null);
   const [currentSquareSize, setCurrentSquareSize] = useState(0);
   const prevFenRef = useRef(initialFen);
   const prevPerspectiveRef = useRef(perspective);
+  const prevCustomRef = useRef(customBoardArray);
 
   // Latest values read inside the event handlers below. Routing reads through
   // a ref keeps every handler referentially stable across renders, which is
@@ -331,6 +342,7 @@ const SmoothChessboard = forwardRef((props, ref) => {
     currentSquareSize,
     circledSquares,
     restrictToCircled,
+    skipMode,
   };
 
   const handleBoardLayout = useCallback((event) => {
@@ -343,28 +355,56 @@ const SmoothChessboard = forwardRef((props, ref) => {
   useEffect(() => {
     const fenChanged = initialFen && initialFen !== prevFenRef.current;
     const perspectiveChanged = perspective !== prevPerspectiveRef.current;
-    
+    const customChanged = customBoardArray !== prevCustomRef.current;
+
+    if (skipMode) {
+      if (fenChanged || perspectiveChanged || customChanged) {
+        skipSourceRef.current = buildSkipSource();
+        setBoardArray(transformBoardArray(skipSourceRef.current, perspective));
+
+        if (fenChanged || customChanged) {
+          dispatch({
+            type: BOARD_ACTIONS.RESET_STATE,
+            lastMoveFrom: propLastMoveFrom,
+            lastMoveTo: propLastMoveTo
+          });
+        }
+
+        prevFenRef.current = initialFen;
+        prevPerspectiveRef.current = perspective;
+        prevCustomRef.current = customBoardArray;
+      }
+      return;
+    }
+
     if (fenChanged || perspectiveChanged) {
       if (fenChanged) {
-        chessRef.current = new Chess(initialFen, {skipValidation: true});
+        // Keep the previous position if the incoming FEN is malformed.
+        const next = tryCreateChess(initialFen);
+        if (next) chessRef.current = next;
       }
-      
+
       const originalArray = chessRef.current.board();
       const array = transformBoardArray(originalArray, perspective);
       setBoardArray(array);
-      
+
       if (fenChanged) {
-        dispatch({ 
-          type: BOARD_ACTIONS.RESET_STATE, 
+        dispatch({
+          type: BOARD_ACTIONS.RESET_STATE,
           lastMoveFrom: propLastMoveFrom,
           lastMoveTo: propLastMoveTo
         });
       }
-      
+
       prevFenRef.current = initialFen;
       prevPerspectiveRef.current = perspective;
     }
-  }, [initialFen, perspective, propLastMoveFrom, propLastMoveTo]);
+  }, [initialFen, perspective, propLastMoveFrom, propLastMoveTo, skipMode, customBoardArray]);
+
+  // Clear any pending hint auto-dismiss timer on unmount.
+  useEffect(() => () => {
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (propLastMoveFrom !== boardState.lastMoveFrom || propLastMoveTo !== boardState.lastMoveTo) {
@@ -382,22 +422,42 @@ const SmoothChessboard = forwardRef((props, ref) => {
         console.warn('Invalid square for highlight:', square);
         return;
       }
+      // Reset any in-flight auto-dismiss so back-to-back highlight() calls
+      // don't let an earlier timer clear the newer hint prematurely.
+      if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
       dispatch({ type: BOARD_ACTIONS.SET_HINT, square });
-      setTimeout(() => {
+      hintTimerRef.current = setTimeout(() => {
         dispatch({ type: BOARD_ACTIONS.CLEAR_HINT });
+        hintTimerRef.current = null;
       }, 3000);
     },
     clearHighlight: () => {
+      if (hintTimerRef.current) {
+        clearTimeout(hintTimerRef.current);
+        hintTimerRef.current = null;
+      }
       dispatch({ type: BOARD_ACTIONS.CLEAR_HINT });
     },
     setFen: (fen) => {
-      chessRef.current = new Chess(fen, {skipValidation: true});
-      const originalArray = chessRef.current.board();
-      const array = transformBoardArray(originalArray, perspective);
-      setBoardArray(array);
+      const next = tryCreateChess(fen);
+      if (!next) return; // invalid FEN: keep current position (already warned)
+      chessRef.current = next;
+      if (skipMode) {
+        skipSourceRef.current = next.board();
+      }
+      setBoardArray(transformBoardArray(next.board(), perspective));
+      dispatch({ type: BOARD_ACTIONS.RESET_STATE });
+    },
+    setBoardArray: (array) => {
+      if (!Array.isArray(array)) {
+        console.warn('setBoardArray expects an 8x8 (rank-8-first) array');
+        return;
+      }
+      skipSourceRef.current = array.map((r) => (Array.isArray(r) ? r.slice() : r));
+      setBoardArray(transformBoardArray(skipSourceRef.current, perspective));
       dispatch({ type: BOARD_ACTIONS.RESET_STATE });
     }
-  }), [perspective]);
+  }), [perspective, skipMode]);
 
   const handleMove = useCallback((from, to, promotion) => {
     const now = Date.now();
@@ -429,6 +489,25 @@ const SmoothChessboard = forwardRef((props, ref) => {
     }
   }, []);
 
+  // skipValidation move: no rules engine — just move the piece on the local
+  // source board and notify the host. The host stays the source of truth and
+  // may re-drive the board via `customBoardArray` / `setBoardArray`.
+  const handleSkipMove = useCallback((from, to) => {
+    const now = Date.now();
+    if (now - lastMoveTimeRef.current < 150) return;
+    lastMoveTimeRef.current = now;
+
+    const { onMove, perspective } = latestRef.current;
+    const source = skipSourceRef.current || createEmptyBoardArray();
+    const next = applyMoveToBoardArray(source, from, to);
+    skipSourceRef.current = next;
+    setBoardArray(transformBoardArray(next, perspective));
+    onMove?.(from, to);
+
+    dispatch({ type: BOARD_ACTIONS.SET_LAST_MOVE, from, to });
+    dispatch({ type: BOARD_ACTIONS.CLEAR_SELECTION });
+  }, []);
+
   const handlePromotionSelect = useCallback((piece) => {
     handleMove(boardState.promotionFrom, boardState.promotionTo, piece);
     dispatch({ type: BOARD_ACTIONS.HIDE_PROMOTION });
@@ -445,13 +524,38 @@ const SmoothChessboard = forwardRef((props, ref) => {
   const onSquarePress = useCallback((square) => {
     const {
       isLoading, readonly, blindfoldMode, onBlindSelect,
-      onRestrictedMoveAttempt, boardState
+      onRestrictedMoveAttempt, boardState, skipMode
     } = latestRef.current;
 
     if (isLoading || readonly) return;
 
     if (blindfoldMode && onBlindSelect) {
       onBlindSelect(square);
+      return;
+    }
+
+    // skipValidation: no rules, so no legal-move computation. First tap with a
+    // piece selects; the next tap on any other square moves there.
+    if (skipMode) {
+      if (boardState.selectedSquare === square) {
+        dispatch({ type: BOARD_ACTIONS.CLEAR_SELECTION });
+        return;
+      }
+      if (boardState.selectedSquare) {
+        handleSkipMove(boardState.selectedSquare, square);
+        return;
+      }
+      const idx = squareToIndices(square);
+      const src = skipSourceRef.current;
+      const hasPiece = idx && src && src[idx.row] && src[idx.row][idx.col] != null;
+      if (hasPiece) {
+        if (!canSelectPiece(square)) {
+          onRestrictedMoveAttempt?.(square, 'select');
+          Vibration.vibrate(100);
+          return;
+        }
+        dispatch({ type: BOARD_ACTIONS.SELECT_SQUARE, square, validMoves: [] });
+      }
       return;
     }
 
@@ -477,17 +581,22 @@ const SmoothChessboard = forwardRef((props, ref) => {
         return;
       }
       
-      if (selectedPiece.type === 'p' && 
-         ((selectedPiece.color === 'b' && boardState.selectedSquare[1] === '2' && square[1] === '1') || 
+      // Only offer promotion for an actually legal pawn push/capture to the
+      // last rank; otherwise the overlay would appear for illegal targets and
+      // handleMove would silently reject the chosen piece. (The drag path
+      // already gates on validMoves — keep the two paths consistent.)
+      const isLegalTarget = boardState.validMoves.includes(square);
+      if (isLegalTarget && selectedPiece.type === 'p' &&
+         ((selectedPiece.color === 'b' && boardState.selectedSquare[1] === '2' && square[1] === '1') ||
           (selectedPiece.color === 'w' && boardState.selectedSquare[1] === '7' && square[1] === '8'))) {
-        dispatch({ 
-          type: BOARD_ACTIONS.SHOW_PROMOTION, 
-          from: boardState.selectedSquare, 
-          to: square 
+        dispatch({
+          type: BOARD_ACTIONS.SHOW_PROMOTION,
+          from: boardState.selectedSquare,
+          to: square
         });
         return;
       }
-      
+
       handleMove(boardState.selectedSquare, square);
       return;
     }
@@ -503,7 +612,7 @@ const SmoothChessboard = forwardRef((props, ref) => {
     } else {
       dispatch({ type: BOARD_ACTIONS.CLEAR_SELECTION });
     }
-  }, [handleMove, canSelectPiece]);
+  }, [handleMove, handleSkipMove, canSelectPiece]);
 
   const onGestureEvent = useCallback(({ nativeEvent }, square) => {
     const { isLoading, readonly, currentSquareSize } = latestRef.current;
@@ -519,7 +628,7 @@ const SmoothChessboard = forwardRef((props, ref) => {
   const onHandlerStateChange = useCallback(({ nativeEvent }, square) => {
     const {
       isLoading, readonly, blindfoldMode, onRestrictedMoveAttempt,
-      perspective, currentSquareSize, boardState
+      perspective, currentSquareSize, boardState, skipMode
     } = latestRef.current;
 
     if (isLoading || readonly || !currentSquareSize || blindfoldMode) return;
@@ -546,7 +655,13 @@ const SmoothChessboard = forwardRef((props, ref) => {
           ? `${String.fromCharCode(97 + toCol)}${8 - toRow}`
           : `${String.fromCharCode(104 - toCol)}${toRow + 1}`;
 
-        if (boardState.validMoves.includes(to)) {
+        if (skipMode) {
+          // No rules to validate against: any in-bounds drop is a move.
+          if (to !== square) {
+            Vibration.vibrate(50);
+            handleSkipMove(square, to);
+          }
+        } else if (boardState.validMoves.includes(to)) {
           const currentChess = chessRef.current;
           const piece = currentChess.get(boardState.selectedSquare);
           if (piece?.type === 'p' && (toRow === 0 || toRow === 7)) {
@@ -568,7 +683,7 @@ const SmoothChessboard = forwardRef((props, ref) => {
       }
       dispatch({ type: BOARD_ACTIONS.CLEAR_SELECTION });
     }
-  }, [handleMove, canSelectPiece]);
+  }, [handleMove, handleSkipMove, canSelectPiece]);
 
   const handlers = useMemo(() => ({
     onSquarePress,
@@ -624,7 +739,6 @@ const SmoothChessboard = forwardRef((props, ref) => {
             key={key}
             from={arrow.from}
             to={arrow.to}
-            squareSize={currentSquareSize}
             boardSize={boardDimensionsRef.current.width}
             perspective={perspective}
             piece={arrow.piece || null}
@@ -642,7 +756,6 @@ const SmoothChessboard = forwardRef((props, ref) => {
           key="best-move"
           from={bestMoveData.from}
           to={bestMoveData.to}
-          squareSize={currentSquareSize}
           boardSize={boardDimensionsRef.current.width}
           perspective={perspective}
           piece={movingPiece}
@@ -700,7 +813,6 @@ const SmoothChessboard = forwardRef((props, ref) => {
                           boardState={boardState}
                           perspective={perspective}
                           circledSquares={circledSquares}
-                          currentSquareSize={currentSquareSize}
                           boardTheme={activeBoardTheme}
                           readonly={readonly}
                           highlightedSquares={highlightedSquares}

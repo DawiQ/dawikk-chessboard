@@ -481,6 +481,17 @@ Contributions are welcome! Please read our contributing guidelines before submit
   the native driver.
 - **Fix**: `Arrow` no longer calls hooks conditionally (potential crash when
   props became valid after first layout).
+- **`skipValidation` / `customBoardArray` / `ref.setBoardArray()` now actually
+  work** — documented since v0.2.0 but never implemented. See _Skip Validation
+  Mode_ above.
+- **Fix**: an invalid `fen` prop no longer crashes the app (it's ignored with a
+  warning and the previous position is kept); `highlight()` no longer leaks its
+  auto-dismiss timer; the promotion overlay no longer appears for illegal taps.
+- `@expo/vector-icons` is now a **required** peer dependency (the components
+  import it unconditionally).
+- Trimmed `index.d.ts` to the real export surface (removed the never-shipped
+  `ThemeProvider` and theme hooks) and added a Jest test suite for the pure
+  board helpers.
 
 ### v0.2.0
 - Added `skipValidation` prop for bypassing chess.js validation

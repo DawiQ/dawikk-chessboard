@@ -7,7 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.5]
 
-### Fixed / Hardened
+### Added / Now actually implemented
+- **`skipValidation` + `customBoardArray`** are now functional. Documented
+  since v0.2.0 but never wired up, they previously did nothing. In
+  skipValidation mode chess.js rules are bypassed: the board is driven by
+  `customBoardArray` (untransformed, rank-8-first 8x8) or the `fen` placement,
+  tap/drag moves fire `onMove(from, to)` without legality checks, and the piece
+  moves locally so the host stays the source of truth.
+- **`ref.setBoardArray(array)`** is now exposed on the imperative handle (also
+  previously documented but missing).
+
+### Fixed
+- **Invalid FEN no longer crashes the app.** All `new Chess(...)` calls are
+  wrapped: a malformed `fen` prop is ignored with a warning (the previous
+  position is kept) instead of throwing through the render tree. `setFen()`
+  with an invalid FEN is a no-op.
+- **`new Chess(...)` was being constructed on every render** via
+  `useRef(new Chess(...))`; it is now built lazily exactly once.
+- **`highlight()` timer leak.** The 3s auto-dismiss timer is now tracked,
+  cleared on re-invocation (so a stale timer can't wipe a newer hint) and on
+  unmount.
+- **Promotion overlay no longer appears for illegal tap moves.** The tap path
+  now gates the promotion picker on the move being legal, matching the drag
+  path.
+- Removed the unused `expectedMove` prop, `Arrow.squareSize`, and
+  `Square.perspective` / `Square.currentSquareSize` dead props.
+
+### Changed
+- `@expo/vector-icons` is now a required peer dependency (it was marked
+  optional, but the components import it unconditionally at module load).
+- Consolidated the default board theme — previously copied in four places —
+  to a single `DEFAULT_BOARD_THEME` exported from `chessboardColors`.
+- Extracted framework-free board helpers into `src/boardUtils.js`
+  (`transformBoardArray`, `getSquareNotation`, `squareToIndices`,
+  `applyMoveToBoardArray`, `fenToBoardArray`, `createAllSquaresSet`,
+  `createEmptyBoardArray`) and added a Jest unit-test suite plus a
+  `babel.config.js`.
+- Trimmed `index.d.ts` to the actually-exported surface: removed the
+  never-implemented `ThemeProvider`, theme hooks (`useTheme`, `useBoardTheme`,
+  …), `createBoardTheme` and `isDarkTheme`, and typed `Chessboard` as a
+  `forwardRef` component instead of a class.
+
+### RTL / Performance (earlier in this release)
 - **RTL safety.** The board no longer mirrors when the host app forces global
   right-to-left layout (`I18nManager.forceRTL(true)`), as commonly done for
   Arabic/Hebrew markets. Every `flexDirection: 'row'` container in the widget —

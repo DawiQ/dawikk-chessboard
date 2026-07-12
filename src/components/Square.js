@@ -2,6 +2,7 @@ import React, { memo, useMemo, useCallback, useRef, useEffect } from 'react';
 import { View, StyleSheet, Image, Pressable, Animated } from 'react-native';
 import { PanGestureHandler } from 'react-native-gesture-handler';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { DEFAULT_BOARD_THEME } from '../chessboardColors';
 
 // *** PIECE IMAGES - Cache references ***
 const PIECES = {
@@ -17,20 +18,6 @@ const PIECES = {
   wb: require('../../assets/wb.png'),
   wq: require('../../assets/wq.png'),
   wk: require('../../assets/wk.png'),
-};
-
-// *** DEFAULT BOARD THEME ***
-const DEFAULT_BOARD_THEME = {
-  light: '#EEEED2',
-  dark: '#769656',
-  highlighted: '#ffeb3b',
-  moveFrom: 'rgba(118, 150, 86, 1)',
-  moveTo: 'rgba(81, 107, 56, 1)',
-  dot: 'rgba(0, 0, 0, 0.5)',
-  hintBorder: '#FF7F50',
-  hintGlow: 'rgba(255, 127, 80, 0.7)',
-  hintLightBg: '#FFEFD5',
-  hintDarkBg: '#FF8C69'
 };
 
 // *** TOKEN COMPONENT FOR BLINDFOLD MODE ***
@@ -318,7 +305,6 @@ const Square = memo(({
   isLastMoveTo,
   isHintSquare = false,
   isCircled = false,
-  currentSquareSize,
   readonly = false,
   boardTheme = null,
   

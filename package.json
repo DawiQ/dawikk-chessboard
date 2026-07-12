@@ -5,6 +5,13 @@
     "main": "index.js",
     "types": "index.d.ts",
     "scripts": {
+        "test": "jest"
+    },
+    "jest": {
+        "testEnvironment": "node",
+        "testMatch": [
+            "**/tests/**/*.test.js"
+        ]
     },
     "keywords": [
         "chess",
@@ -45,11 +52,6 @@
         "react-native-gesture-handler": ">=2.0.0",
         "react-native-svg": ">=12.0.0",
         "@expo/vector-icons": ">=13.0.0"
-    },
-    "peerDependenciesMeta": {
-        "@expo/vector-icons": {
-            "optional": true
-        }
     },
     "devDependencies": {
         "@babel/cli": "^7.22.0",

@@ -118,12 +118,11 @@ ArrowLines.displayName = 'ArrowLines';
 // ============================================================================
 // MAIN ARROW COMPONENT - Flex Layout Version
 // ============================================================================
-const Arrow = memo(({ 
-  from, 
-  to, 
-  squareSize, // Still passed but only used for calculations
-  boardSize, 
-  perspective = 'white', 
+const Arrow = memo(({
+  from,
+  to,
+  boardSize,
+  perspective = 'white',
   piece = null,
   opacity = 0.8,
   color = null
@@ -238,7 +237,7 @@ const Arrow = memo(({
     </View>
   );
 }, (prevProps, nextProps) => {
-  const keys = ['from', 'to', 'squareSize', 'boardSize', 'perspective', 'piece', 'opacity', 'color'];
+  const keys = ['from', 'to', 'boardSize', 'perspective', 'piece', 'opacity', 'color'];
   
   for (const key of keys) {
     if (prevProps[key] !== nextProps[key]) {

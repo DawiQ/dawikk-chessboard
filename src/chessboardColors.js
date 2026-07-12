@@ -1,5 +1,22 @@
 // chessboardColors.js - Beautiful chessboard themes with enhanced hint system
 
+// Canonical default board theme (the "green" board). Single source of truth
+// imported by the Chessboard and Square components so the default colors are
+// defined exactly once. Its object identity is stable across renders, which
+// the components rely on for memoization.
+export const DEFAULT_BOARD_THEME = {
+  light: '#EEEED2',
+  dark: '#769656',
+  highlighted: '#ffeb3b',
+  moveFrom: 'rgba(118, 150, 86, 1)',
+  moveTo: 'rgba(81, 107, 56, 1)',
+  dot: 'rgba(0, 0, 0, 0.5)',
+  hintBorder: '#FF7F50',
+  hintGlow: 'rgba(255, 127, 80, 0.7)',
+  hintLightBg: '#FFEFD5',
+  hintDarkBg: '#FF8C69'
+};
+
 export const chessboardThemes = {
     default: {
       apiKey: 'default',

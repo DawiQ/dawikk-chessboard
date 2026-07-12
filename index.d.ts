@@ -1,5 +1,4 @@
-import { Component, ReactNode } from 'react';
-import { ViewStyle } from 'react-native';
+import { ForwardRefExoticComponent, RefAttributes, ComponentType } from 'react';
 
 // ============================================================================
 // THEME TYPES
@@ -20,46 +19,27 @@ export interface BoardTheme {
   hintDarkBg?: string;
 }
 
+/**
+ * Text colors consumed by the components. Only `subtitleText` (coordinate
+ * labels) and `titleText` (promotion overlay heading) are actually read; the
+ * rest are accepted for convenience when passing a larger palette object.
+ */
 export interface TextColors {
-  titleText: string;
-  subtitleText: string;
-  labelText: string;
-  headerTitleText: string;
-  titleButtonText: string;
-  titleButtonText2: string;
-  bannerText: string;
+  titleText?: string;
+  subtitleText?: string;
 }
 
 export interface BackgroundColors {
-  background: string;
-  cardBackground: string;
-  modalBackground: string;
+  cardBackground?: string;
 }
 
-export interface ThemeColors extends TextColors, BackgroundColors {
-  // Accent colors
-  accentPrimary: string;
-  accentSecondary: string;
-  
-  // Quick start colors
-  quickStartTacticalPuzzles: string;
-  quickStartPlayGame: string;
-  quickStartLearnChess: string;
-  quickStartPuzzleSmash: string;
-  
-  // Functional colors
-  success: string;
-  error: string;
-  gold: string;
-  warning: string;
-  info: string;
-  
-  // Border colors
+/** Loose palette bag accepted by the `colors` prop. */
+export interface ThemeColors {
   borderPrimary?: string;
-  
-  // Shadow colors
-  shadowColor?: string;
-  shadowColorStrong?: string;
+  cardBackground?: string;
+  titleText?: string;
+  subtitleText?: string;
+  [key: string]: string | undefined;
 }
 
 export interface ArrowConfig {
@@ -70,10 +50,6 @@ export interface ArrowConfig {
   piece?: string;
 }
 
-// ============================================================================
-// NEW TYPES FOR v0.2.0
-// ============================================================================
-
 export interface HighlightedSquare {
   square: string;
   color: string;
@@ -81,15 +57,15 @@ export interface HighlightedSquare {
 
 export type HiddenSquares = Set<string> | 'all';
 
-export type PieceType = {
+export interface PieceType {
   type: string;
   color: 'w' | 'b';
-};
+}
 
 export type BoardArray = (PieceType | null)[][];
 
 // ============================================================================
-// UPDATED COMPONENT PROPS - With standalone support and new features
+// COMPONENT PROPS
 // ============================================================================
 
 export interface ChessboardProps {
@@ -100,41 +76,51 @@ export interface ChessboardProps {
   lastMoveFrom?: string;
   lastMoveTo?: string;
   bestMove?: string;
-  expectedMove?: string;
   arrows?: ArrowConfig[];
   isDarkTheme?: boolean;
   showArrows?: boolean;
   showCoordinates?: boolean;
   readonly?: boolean;
-  
-  // 🎯 Hand & Brain mode
+
+  // Hand & Brain mode
   circledSquares?: string[];
   restrictToCircled?: boolean;
   onRestrictedMoveAttempt?: (square: string, action: 'select' | 'drag') => void;
-  
-  // 🎯 NEW v0.2.0: Skip validation mode
+
+  // Skip-validation mode (custom variants / arbitrary positions).
+  // In this mode chess.js rules are bypassed: the board is driven by
+  // `customBoardArray` (an untransformed, rank-8-first 8x8 array) or, if
+  // absent, by the piece placement in `fen`. Moves are not validated — each
+  // drop simply moves the piece locally and fires `onMove(from, to)`.
   skipValidation?: boolean;
-  customBoardArray?: BoardArray;
-  
-  // 🎯 NEW v0.2.0: Custom highlights
+  customBoardArray?: BoardArray | null;
+
+  // Custom highlights
   highlightedSquares?: HighlightedSquare[];
-  
-  // 🎯 NEW v0.2.0: Blindfold/Shadow chess mode
+
+  // Blindfold / shadow chess mode
   blindfoldMode?: boolean;
-  hiddenSquares?: HiddenSquares;
+  hiddenSquares?: HiddenSquares | null;
   onBlindSelect?: (square: string) => void;
-  
-  // 🎯 Standalone props
+
+  // Standalone theming props
   boardTheme?: BoardTheme | null;
-  textColors?: Partial<TextColors> | null;
-  colors?: Partial<ThemeColors> | null;
+  textColors?: TextColors | null;
+  colors?: ThemeColors | null;
 }
 
 export interface ChessboardRef {
+  /** Briefly highlight a square (auto-clears after ~3s). */
   highlight: (square: string) => void;
+  /** Clear an active highlight immediately. */
   clearHighlight: () => void;
+  /** Replace the position from a FEN string (invalid FEN is ignored). */
   setFen: (fen: string) => void;
-  setBoardArray?: (array: BoardArray) => void;  // NEW v0.2.0
+  /**
+   * Replace the board from an untransformed (rank-8-first) 8x8 array. Intended
+   * for `skipValidation` mode; also resets selection/last-move state.
+   */
+  setBoardArray: (array: BoardArray) => void;
 }
 
 export interface SquareProps {
@@ -151,23 +137,16 @@ export interface SquareProps {
   isLastMoveTo?: boolean;
   isHintSquare?: boolean;
   isCircled?: boolean;
-  perspective?: 'white' | 'black';
-  currentSquareSize?: number;
   readonly?: boolean;
-  
-  // 🎯 NEW v0.2.0
   customHighlightColor?: string | null;
   showToken?: boolean;
   onBlindSelect?: ((square: string) => void) | null;
-  
-  // 🎯 Standalone props
   boardTheme?: BoardTheme | null;
 }
 
 export interface ArrowProps {
   from: string;
   to: string;
-  squareSize: number;
   boardSize: number;
   perspective?: 'white' | 'black';
   piece?: string | null;
@@ -178,11 +157,9 @@ export interface ArrowProps {
 export interface PromotionOverlayProps {
   onSelect: (piece: string) => void;
   color: 'w' | 'b';
-  
-  // 🎯 Standalone props
-  colors?: Partial<ThemeColors> | null;
-  textColors?: Partial<TextColors> | null;
-  backgroundColors?: Partial<BackgroundColors> | null;
+  colors?: ThemeColors | null;
+  textColors?: TextColors | null;
+  backgroundColors?: BackgroundColors | null;
 }
 
 export interface BoardLoadingSquareProps {
@@ -190,28 +167,6 @@ export interface BoardLoadingSquareProps {
   baseColor: string;
   animationDelay?: number;
   isDarkTheme?: boolean;
-}
-
-export interface ThemeProviderProps {
-  children: ReactNode;
-  initialBoardTheme?: string;
-  initialTextColors?: Partial<TextColors>;
-  initialThemeColors?: Partial<ThemeColors>;
-  initialBackgroundColors?: Partial<BackgroundColors>;
-}
-
-// ============================================================================
-// HOOK RETURN TYPES
-// ============================================================================
-
-export interface BoardThemeContext {
-  boardTheme: BoardTheme;
-  boardThemeName: string;
-}
-
-export interface ThemeActions {
-  updateBoardTheme: (themeName: string) => void;
-  isLoading: boolean;
 }
 
 export interface ThemeAccessibility {
@@ -222,86 +177,34 @@ export interface ThemeAccessibility {
 }
 
 // ============================================================================
-// COMPONENTS - Updated with new props
+// COMPONENTS
 // ============================================================================
 
-export class Chessboard extends Component<ChessboardProps> {
-  highlight(square: string): void;
-  clearHighlight(): void;
-  setFen(fen: string): void;
-  setBoardArray?(array: BoardArray): void;  // NEW v0.2.0
-}
+export declare const Chessboard: ForwardRefExoticComponent<
+  ChessboardProps & RefAttributes<ChessboardRef>
+>;
 
-export declare const Square: React.ComponentType<SquareProps>;
-export declare const Arrow: React.ComponentType<ArrowProps>;
-export declare const PromotionOverlay: React.ComponentType<PromotionOverlayProps>;
-export declare const BoardLoadingSquare: React.ComponentType<BoardLoadingSquareProps>;
+export declare const Square: ComponentType<SquareProps>;
+export declare const Arrow: ComponentType<ArrowProps>;
+export declare const PromotionOverlay: ComponentType<PromotionOverlayProps>;
+export declare const BoardLoadingSquare: ComponentType<BoardLoadingSquareProps>;
 
 // ============================================================================
-// THEME PROVIDER AND HOOKS - Optional for standalone usage
+// THEME UTILITIES
 // ============================================================================
 
-export declare const ThemeProvider: React.ComponentType<ThemeProviderProps>;
-
-// Main theme hooks (optional - components work without these)
-export declare function useThemeColors<T = ThemeColors>(selector?: (colors: ThemeColors) => T): T;
-export declare function useTextColors(): TextColors;
-export declare function useBackgroundColors<T = BackgroundColors>(selector?: (colors: BackgroundColors) => T): T;
-export declare function useBoardTheme(): BoardThemeContext;
-export declare function useThemeActions(): ThemeActions;
-
-// Quick access hooks
-export declare function useQuickStartColors(): {
-  quickStartTacticalPuzzles: string;
-  quickStartPlayGame: string;
-  quickStartLearnChess: string;
-  quickStartPuzzleSmash: string;
-};
-
-// Utility hooks
-export declare function useTheme(): {
-  colors: ThemeColors;
-  boardTheme: BoardTheme;
-  boardThemeName: string;
-  updateBoardTheme: (themeName: string) => void;
-  isLoading: boolean;
-  appTheme: {
-    colors: ThemeColors;
-    name: string;
-  };
-};
-
-export declare function useThemeName(): string;
-export declare function useAppThemeName(): string;
-export declare function usePredefinedTheme(themeName?: string): BoardTheme;
-export declare function useThemeDebug(): {
-  availableColors: string[];
-  currentColors: ThemeColors;
-  boardTheme: string;
-  appTheme: string;
-  hasAllColors: boolean;
-};
-
-// ============================================================================
-// THEME UTILITIES - Enhanced for standalone usage
-// ============================================================================
-
-export declare function createBoardTheme(theme?: Partial<BoardTheme>): BoardTheme;
-export declare function isDarkTheme(themeColors: Partial<ThemeColors>): boolean;
-
-// Board theme utilities
 export declare function getChessboardTheme(themeName?: string): BoardTheme;
 export declare function getAvailableThemes(): string[];
 export declare function isValidTheme(theme: any): theme is BoardTheme;
 export declare function createCustomTheme(customTheme?: Partial<BoardTheme>, baseName?: string): BoardTheme;
 export declare function getThemeAccessibility(themeName: string): ThemeAccessibility | null;
 
-// Performance utilities
+// No-op utilities kept for backward compatibility (internal caches were removed).
 export declare function clearArrowCache(): void;
 export declare function clearSquareCache(): void;
 
 // ============================================================================
-// HELPER UTILITIES FOR v0.2.0
+// PURE BOARD HELPERS
 // ============================================================================
 
 export declare function createAllSquaresSet(): Set<string>;
@@ -309,7 +212,7 @@ export declare function createEmptyBoardArray(): BoardArray;
 export declare function fenToBoardArray(fen: string): BoardArray;
 
 // ============================================================================
-// THEME COLLECTIONS - Enhanced
+// THEME COLLECTIONS
 // ============================================================================
 
 export declare const chessboardThemes: Record<string, BoardTheme>;
@@ -338,7 +241,6 @@ export declare const themeCategories: {
   special: string[];
 };
 
-// 🎯 ENHANCED THEME UTILS
 export declare const ThemeUtils: {
   getThemesByCategory: (category: string) => string[];
   getContrastingColor: (backgroundColor: string) => string;
@@ -348,7 +250,7 @@ export declare const ThemeUtils: {
 };
 
 // ============================================================================
-// DEFAULT EXPORT - Main Chessboard component
+// DEFAULT EXPORT
 // ============================================================================
 
 export default Chessboard;
