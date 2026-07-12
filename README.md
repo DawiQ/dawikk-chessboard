@@ -473,6 +473,14 @@ Contributions are welcome! Please read our contributing guidelines before submit
   arrows, promotion). Orientation remains controlled solely by the `perspective`
   prop. No public API changes; LTR behavior is pixel-identical.
 - Added `examples/RTLSafetyTest.js` visual regression screen.
+- **Performance**: restored square-level memoization (stable default-theme
+  identity and stable event handlers — previously every render/tap re-rendered
+  all 64 squares), removed the redundant dry-run `Chess` instance per move,
+  replaced the theme-unaware global style cache (and its never-ending cleanup
+  interval) with per-square memoization, and moved the hint glow animation to
+  the native driver.
+- **Fix**: `Arrow` no longer calls hooks conditionally (potential crash when
+  props became valid after first layout).
 
 ### v0.2.0
 - Added `skipValidation` prop for bypassing chess.js validation

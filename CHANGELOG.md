@@ -19,6 +19,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prop (`a…h` for white, reversed for black). No render path reads
   `I18nManager.isRTL`.
 
+### Performance
+- **Fixed defeated memoization in the wrapper.** The default board theme was
+  recreated as a fresh object on every render, which invalidated `React.memo`
+  on every row and square — all 64 squares re-rendered on every parent render
+  and every move. The wrapper now reuses the module-level default theme object.
+- **Stabilized internal event handlers.** Tap/gesture handlers were recreated
+  whenever the selection changed, forcing all 64 squares to re-render on every
+  tap. Handlers now read the latest state through a ref and keep a single
+  identity for the component's lifetime, so only squares whose visual state
+  actually changed re-render.
+- **Removed the dry-run `Chess` instance per move.** Moves were validated on a
+  throwaway copy (FEN serialize + parse + double validation) before being
+  applied. chess.js throws on an illegal move without mutating the position,
+  so the move is now applied once, directly.
+- **Replaced the global overlay-style cache with per-square memoization.** The
+  old module-level cache ignored the theme (stale highlight colors after a
+  runtime theme change) and was scrubbed by a module-level `setInterval` that
+  ran forever, even with no board mounted. Both are gone.
+- **Hint glow animation moved to the native driver** — it no longer ticks on
+  the JS thread while a hint is visible.
+
+### Fixed
+- `Arrow` no longer calls hooks conditionally. Previously an early return
+  before the hooks could crash React ("rendered more hooks than during the
+  previous render") when arrow props transitioned from invalid to valid, e.g.
+  when the board size arrives after the first layout pass.
+
 ### Added
 - `examples/RTLSafetyTest.js` — a visual regression screen that renders the
   board inside a `<View style={{ direction: 'rtl' }}>` for both perspectives to

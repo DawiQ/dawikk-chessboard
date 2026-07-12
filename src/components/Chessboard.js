@@ -314,6 +314,25 @@ const SmoothChessboard = forwardRef((props, ref) => {
   const prevFenRef = useRef(initialFen);
   const prevPerspectiveRef = useRef(perspective);
 
+  // Latest values read inside the event handlers below. Routing reads through
+  // a ref keeps every handler referentially stable across renders, which is
+  // what lets React.memo on the rows and squares actually skip work — a new
+  // handler identity would otherwise re-render all 64 squares on each tap.
+  const latestRef = useRef({});
+  latestRef.current = {
+    boardState,
+    isLoading,
+    readonly,
+    blindfoldMode,
+    onBlindSelect,
+    onRestrictedMoveAttempt,
+    onMove,
+    perspective,
+    currentSquareSize,
+    circledSquares,
+    restrictToCircled,
+  };
+
   const handleBoardLayout = useCallback((event) => {
     const { width, height } = event.nativeEvent.layout;
     boardDimensionsRef.current = { width, height };
@@ -385,18 +404,20 @@ const SmoothChessboard = forwardRef((props, ref) => {
     if (now - lastMoveTimeRef.current < 150) return;
     lastMoveTimeRef.current = now;
 
+    const { onMove, perspective } = latestRef.current;
+
     try {
+      // chess.js throws on an illegal move without mutating the position,
+      // so the move can be applied directly — no dry-run copy needed.
       const currentChess = chessRef.current;
-      const testChess = new Chess(currentChess.fen(), {skipValidation: true});
-      const move = testChess.move({ from, to, promotion });
-      
+      const move = currentChess.move({ from, to, promotion });
+
       if (move) {
-        chessRef.current.move({ from, to, promotion });
-        const originalArray = chessRef.current.board();
+        const originalArray = currentChess.board();
         const array = transformBoardArray(originalArray, perspective);
         setBoardArray(array);
         onMove?.(from, to, promotion);
-        
+
         dispatch({ type: BOARD_ACTIONS.SET_LAST_MOVE, from, to });
         dispatch({ type: BOARD_ACTIONS.CLEAR_SELECTION });
       } else {
@@ -406,7 +427,7 @@ const SmoothChessboard = forwardRef((props, ref) => {
       console.warn('Move error:', e);
       dispatch({ type: BOARD_ACTIONS.CLEAR_SELECTION });
     }
-  }, [onMove, perspective]);
+  }, []);
 
   const handlePromotionSelect = useCallback((piece) => {
     handleMove(boardState.promotionFrom, boardState.promotionTo, piece);
@@ -414,13 +435,19 @@ const SmoothChessboard = forwardRef((props, ref) => {
   }, [handleMove, boardState.promotionFrom, boardState.promotionTo]);
 
   const canSelectPiece = useCallback((square) => {
+    const { restrictToCircled, circledSquares } = latestRef.current;
     if (restrictToCircled && circledSquares && circledSquares.length > 0) {
       return circledSquares.includes(square);
     }
     return true;
-  }, [restrictToCircled, circledSquares]);
+  }, []);
 
   const onSquarePress = useCallback((square) => {
+    const {
+      isLoading, readonly, blindfoldMode, onBlindSelect,
+      onRestrictedMoveAttempt, boardState
+    } = latestRef.current;
+
     if (isLoading || readonly) return;
 
     if (blindfoldMode && onBlindSelect) {
@@ -476,19 +503,25 @@ const SmoothChessboard = forwardRef((props, ref) => {
     } else {
       dispatch({ type: BOARD_ACTIONS.CLEAR_SELECTION });
     }
-  }, [isLoading, readonly, boardState.selectedSquare, handleMove, canSelectPiece, onRestrictedMoveAttempt, blindfoldMode, onBlindSelect]);
+  }, [handleMove, canSelectPiece]);
 
   const onGestureEvent = useCallback(({ nativeEvent }, square) => {
+    const { isLoading, readonly, currentSquareSize } = latestRef.current;
     if (isLoading || readonly || !currentSquareSize) return;
     if (!canSelectPiece(square)) return;
-    
+
     panValuesRef.current[square] = {
       x: nativeEvent.translationX,
       y: nativeEvent.translationY
     };
-  }, [isLoading, readonly, currentSquareSize, canSelectPiece]);
+  }, [canSelectPiece]);
 
   const onHandlerStateChange = useCallback(({ nativeEvent }, square) => {
+    const {
+      isLoading, readonly, blindfoldMode, onRestrictedMoveAttempt,
+      perspective, currentSquareSize, boardState
+    } = latestRef.current;
+
     if (isLoading || readonly || !currentSquareSize || blindfoldMode) return;
     
     if (nativeEvent.state === State.BEGAN) {
@@ -535,7 +568,7 @@ const SmoothChessboard = forwardRef((props, ref) => {
       }
       dispatch({ type: BOARD_ACTIONS.CLEAR_SELECTION });
     }
-  }, [isLoading, readonly, perspective, currentSquareSize, boardState.selectedSquare, boardState.validMoves, handleMove, canSelectPiece, onRestrictedMoveAttempt, blindfoldMode]);
+  }, [handleMove, canSelectPiece]);
 
   const handlers = useMemo(() => ({
     onSquarePress,
@@ -718,28 +751,14 @@ const SmoothChessboard = forwardRef((props, ref) => {
 SmoothChessboard.displayName = 'SmoothChessboard';
 
 const SmoothChessboardWrapper = React.memo(forwardRef((props, ref) => {
-  const defaultBoardTheme = {
-    light: '#EEEED2',
-    dark: '#769656',
-    highlighted: '#ffeb3b',
-    moveFrom: 'rgba(118, 150, 86, 1)',
-    moveTo: 'rgba(81, 107, 56, 1)',
-    dot: 'rgba(0, 0, 0, 0.5)',
-    hintBorder: '#FF7F50',
-    hintGlow: 'rgba(255, 127, 80, 0.7)',
-    hintLightBg: '#FFEFD5',
-    hintDarkBg: '#FF8C69'
-  };
-
-  const memoizedProps = useMemo(() => ({
-    ...props,
-    boardTheme: props.boardTheme || defaultBoardTheme,
-    textColors: props.textColors || DEFAULT_TEXT_COLORS
-  }), [props]);
-
+  // The default theme objects must keep a stable identity across renders:
+  // they flow down to every memoized row and square, and a fresh object here
+  // would defeat all of that memoization (64 square re-renders per render).
   return (
-    <SmoothChessboard 
-      {...memoizedProps} 
+    <SmoothChessboard
+      {...props}
+      boardTheme={props.boardTheme || DEFAULT_BOARD_THEME}
+      textColors={props.textColors || DEFAULT_TEXT_COLORS}
       ref={ref}
     />
   );

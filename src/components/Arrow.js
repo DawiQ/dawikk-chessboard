@@ -128,16 +128,14 @@ const Arrow = memo(({
   opacity = 0.8,
   color = null
 }) => {
-  // *** VALIDATE PROPS ***
-  if (!from || !to || !boardSize || boardSize < 80) {
-    if (__DEV__) {
-      console.warn('Arrow: Missing or invalid props', { from, to, boardSize });
-    }
-    return null;
-  }
+  // Validity is computed first but early returns happen only AFTER all hooks:
+  // a conditional return above a hook crashes React ("rendered more hooks")
+  // the moment props flip from invalid to valid, e.g. boardSize 0 -> measured.
+  const isValidProps = Boolean(from && to && boardSize && boardSize >= 80);
 
   // *** CALCULATE COORDINATES ***
   const coordinates = useMemo(() => {
+    if (!isValidProps) return null;
     try {
       const fromCoord = getCoordinatesNumeric(from, perspective, boardSize);
       const toCoord = getCoordinatesNumeric(to, perspective, boardSize);
@@ -148,11 +146,7 @@ const Arrow = memo(({
       }
       return null;
     }
-  }, [from, to, perspective, boardSize]);
-
-  if (!coordinates) return null;
-
-  const { fromCoord, toCoord } = coordinates;
+  }, [isValidProps, from, to, perspective, boardSize]);
 
   // *** KNIGHT MOVE DETECTION ***
   const isKnightMove = useMemo(() => {
@@ -161,21 +155,23 @@ const Arrow = memo(({
 
   // *** CALCULATE END POINT ***
   const endPoint = useMemo(() => {
+    if (!coordinates) return null;
+    const { fromCoord, toCoord } = coordinates;
     const dx = toCoord.x - fromCoord.x;
     const dy = toCoord.y - fromCoord.y;
     const squareSize = boardSize / 8;
     const insetDistance = squareSize * 0.2;
-    
+
     if (isKnightMove) {
       const isHorizontalFirst = Math.abs(dx) > Math.abs(dy);
       const middleX = isHorizontalFirst ? fromCoord.x + dx : fromCoord.x;
       const middleY = isHorizontalFirst ? fromCoord.y : fromCoord.y + dy;
-      
+
       const lastDx = toCoord.x - middleX;
       const lastDy = toCoord.y - middleY;
       const lastDistance = Math.sqrt(lastDx * lastDx + lastDy * lastDy);
       const ratio = Math.max(0, (lastDistance - insetDistance) / lastDistance);
-      
+
       return {
         x: middleX + lastDx * ratio,
         y: middleY + lastDy * ratio
@@ -183,16 +179,18 @@ const Arrow = memo(({
     } else {
       const totalDistance = Math.sqrt(dx * dx + dy * dy);
       const ratio = Math.max(0, (totalDistance - insetDistance) / totalDistance);
-      
+
       return {
         x: fromCoord.x + dx * ratio,
         y: fromCoord.y + dy * ratio
       };
     }
-  }, [fromCoord, toCoord, boardSize, isKnightMove]);
+  }, [coordinates, boardSize, isKnightMove]);
 
   // *** CALCULATE ANGLE ***
   const angle = useMemo(() => {
+    if (!coordinates || !endPoint) return 0;
+    const { fromCoord, toCoord } = coordinates;
     if (isKnightMove) {
       const dx = toCoord.x - fromCoord.x;
       const dy = toCoord.y - fromCoord.y;
@@ -203,7 +201,18 @@ const Arrow = memo(({
     } else {
       return Math.atan2(toCoord.y - fromCoord.y, toCoord.x - fromCoord.x) * 180 / Math.PI;
     }
-  }, [fromCoord, toCoord, endPoint, isKnightMove]);
+  }, [coordinates, endPoint, isKnightMove]);
+
+  if (!isValidProps) {
+    if (__DEV__) {
+      console.warn('Arrow: Missing or invalid props', { from, to, boardSize });
+    }
+    return null;
+  }
+
+  if (!coordinates || !endPoint) return null;
+
+  const { fromCoord, toCoord } = coordinates;
 
   // *** ARROW COLOR ***
   const arrowColor = color || "rgba(131, 169, 120, 0.8)";
