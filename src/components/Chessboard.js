@@ -750,6 +750,15 @@ SmoothChessboardWrapper.displayName = 'Chessboard';
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    // RTL-safety: the chessboard is pinned to LTR so that a host app forcing
+    // global RTL (e.g. I18nManager.forceRTL(true) for Arabic/Hebrew locales)
+    // cannot mirror the board. File order (a–h), rank order (1–8) and the
+    // absolute overlays (highlights, last move, arrows, promotion) are dictated
+    // by the rules of chess and by the `perspective` prop only — never by locale.
+    // `direction` cascades to children in Yoga, so this single pin on the
+    // top-most widget container covers the grid, coordinate labels and every
+    // absolutely-positioned overlay. In an LTR app this is a no-op.
+    direction: 'ltr',
   },
   chessboardWrapper: {
     flex: 1,
