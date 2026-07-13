@@ -17,6 +17,7 @@ A highly optimized, feature-rich React Native chessboard component with gesture 
 - 🏹 **Arrows** - Show best moves, hints, and custom arrows
 - 👑 **Promotion** - Beautiful piece promotion overlay
 - 📐 **Coordinates** - Optional file and rank labels
+- 🌍 **RTL-safe** - Never mirrors under forced global RTL (Arabic/Hebrew) — orientation is controlled only by `perspective`
 - 🔄 **Loading States** - Animated loading board
 - 📍 **Move Hints** - Highlight possible moves
 - 🎯 **Hint System** - Visual hints with animations
@@ -424,6 +425,34 @@ function CustomVariant() {
 4. **Use refs** for imperative actions instead of state changes
 5. **For blindfold mode**, consider revealing squares progressively rather than all at once
 
+## RTL Safety (Arabic / Hebrew apps)
+
+**The board is RTL-safe.** If your host app enables right-to-left layout for
+Arabic or Hebrew markets — typically via `I18nManager.forceRTL(true)`, which
+mirrors every `flexDirection: 'row'` container — the chessboard is guaranteed
+**not** to mirror.
+
+This is a hard guarantee, not a heuristic:
+
+- The board grid, coordinate labels (a–h, 1–8) and all absolute overlays
+  (custom highlights, last-move tint, arrows, and the promotion overlay) are
+  pinned to LTR via a single `direction: 'ltr'` on the widget's root container,
+  which cascades to the whole subtree in Yoga.
+- Nothing in the render reads `I18nManager.isRTL`. File and rank order are
+  derived **only** from the `perspective` prop (`a…h` for white, reversed for
+  black), exactly as before.
+- In an LTR app the pin is a no-op — behavior is pixel-identical to previous
+  versions.
+
+You don't need to do anything to get this: just render `<Chessboard />` as usual
+inside your RTL app. Use the `perspective` prop (`'white'` | `'black'`) — and
+only that prop — to flip the board for the side to move.
+
+A visual regression screen is included at
+[`examples/RTLSafetyTest.js`](examples/RTLSafetyTest.js): it renders the board
+inside a `<View style={{ direction: 'rtl' }}>` (which simulates a forced-RTL
+ancestor) for both perspectives and confirms nothing is mirrored.
+
 ## Requirements
 
 - React Native 0.60+
@@ -435,6 +464,34 @@ function CustomVariant() {
 Contributions are welcome! Please read our contributing guidelines before submitting PRs.
 
 ## Changelog
+
+### v0.2.5
+- **RTL safety**: the board is now guaranteed not to mirror when the host app
+  forces global RTL (`I18nManager.forceRTL(true)`) for Arabic/Hebrew locales.
+  The widget's root container is pinned to `direction: 'ltr'`, which cascades to
+  the grid, coordinate labels and all absolute overlays (highlights, last move,
+  arrows, promotion). Orientation remains controlled solely by the `perspective`
+  prop. No public API changes; LTR behavior is pixel-identical.
+- Added `examples/RTLSafetyTest.js` visual regression screen.
+- **Performance**: restored square-level memoization (stable default-theme
+  identity and stable event handlers — previously every render/tap re-rendered
+  all 64 squares), removed the redundant dry-run `Chess` instance per move,
+  replaced the theme-unaware global style cache (and its never-ending cleanup
+  interval) with per-square memoization, and moved the hint glow animation to
+  the native driver.
+- **Fix**: `Arrow` no longer calls hooks conditionally (potential crash when
+  props became valid after first layout).
+- **`skipValidation` / `customBoardArray` / `ref.setBoardArray()` now actually
+  work** — documented since v0.2.0 but never implemented. See _Skip Validation
+  Mode_ above.
+- **Fix**: an invalid `fen` prop no longer crashes the app (it's ignored with a
+  warning and the previous position is kept); `highlight()` no longer leaks its
+  auto-dismiss timer; the promotion overlay no longer appears for illegal taps.
+- `@expo/vector-icons` is now a **required** peer dependency (the components
+  import it unconditionally).
+- Trimmed `index.d.ts` to the real export surface (removed the never-shipped
+  `ThemeProvider` and theme hooks) and added a Jest test suite for the pure
+  board helpers.
 
 ### v0.2.0
 - Added `skipValidation` prop for bypassing chess.js validation

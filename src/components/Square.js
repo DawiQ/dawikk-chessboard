@@ -2,6 +2,7 @@ import React, { memo, useMemo, useCallback, useRef, useEffect } from 'react';
 import { View, StyleSheet, Image, Pressable, Animated } from 'react-native';
 import { PanGestureHandler } from 'react-native-gesture-handler';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { DEFAULT_BOARD_THEME } from '../chessboardColors';
 
 // *** PIECE IMAGES - Cache references ***
 const PIECES = {
@@ -17,30 +18,6 @@ const PIECES = {
   wb: require('../../assets/wb.png'),
   wq: require('../../assets/wq.png'),
   wk: require('../../assets/wk.png'),
-};
-
-// *** DEFAULT BOARD THEME ***
-const DEFAULT_BOARD_THEME = {
-  light: '#EEEED2',
-  dark: '#769656',
-  highlighted: '#ffeb3b',
-  moveFrom: 'rgba(118, 150, 86, 1)',
-  moveTo: 'rgba(81, 107, 56, 1)',
-  dot: 'rgba(0, 0, 0, 0.5)',
-  hintBorder: '#FF7F50',
-  hintGlow: 'rgba(255, 127, 80, 0.7)',
-  hintLightBg: '#FFEFD5',
-  hintDarkBg: '#FF8C69'
-};
-
-// *** CACHED STYLES FOR COMMON PATTERNS ***
-const cachedOverlayStyles = new Map();
-
-const getCachedOverlayStyle = (key, style) => {
-  if (!cachedOverlayStyles.has(key)) {
-    cachedOverlayStyles.set(key, style);
-  }
-  return cachedOverlayStyles.get(key);
 };
 
 // *** TOKEN COMPONENT FOR BLINDFOLD MODE ***
@@ -116,15 +93,18 @@ const AnimatedHint = memo(({ boardTheme, isBlack }) => {
       ),
       Animated.loop(
         Animated.sequence([
+          // The glow value only drives opacity on its own node, so it can run
+          // on the native driver and stay off the JS thread. The pulse value
+          // stays JS-driven: border color/width are not native-animatable.
           Animated.timing(animRefs.glow, {
             toValue: 1,
             duration: 1500,
-            useNativeDriver: false,
+            useNativeDriver: true,
           }),
           Animated.timing(animRefs.glow, {
             toValue: 0.2,
             duration: 1500,
-            useNativeDriver: false,
+            useNativeDriver: true,
           }),
         ])
       ),
@@ -325,7 +305,6 @@ const Square = memo(({
   isLastMoveTo,
   isHintSquare = false,
   isCircled = false,
-  currentSquareSize,
   readonly = false,
   boardTheme = null,
   
@@ -358,51 +337,28 @@ const Square = memo(({
     return normalColor;
   }, [isBlack, activeTheme, isHintSquare, customHighlightColor]);
 
-  // *** OPTIMIZED OVERLAY STYLES WITH CACHING ***
-  const overlayStyles = useMemo(() => {
-    // Create a cache key from state
-    const cacheKey = `${isHighlighted}-${isLastMoveFrom}-${isLastMoveTo}-${isMovePossible}-${readonly}`;
-    
-    if (cachedOverlayStyles.has(cacheKey)) {
-      return cachedOverlayStyles.get(cacheKey);
-    }
-
-    const styles = {
-      highlight: null,
-      lastMoveFrom: null,
-      lastMoveTo: null,
-      dot: null,
-    };
-
-    if (isHighlighted && !readonly) {
-      styles.highlight = getCachedOverlayStyle('highlight', {
-        backgroundColor: activeTheme.highlighted,
-      });
-    }
-    if (isLastMoveFrom) {
-      styles.lastMoveFrom = getCachedOverlayStyle('lastMoveFrom', {
-        backgroundColor: activeTheme.moveFrom,
-        opacity: 0.7,
-      });
-    }
-    if (isLastMoveTo) {
-      styles.lastMoveTo = getCachedOverlayStyle('lastMoveTo', {
-        backgroundColor: activeTheme.moveTo,
-        opacity: 0.4,
-      });
-    }
-    if (isMovePossible && !readonly) {
-      styles.dot = getCachedOverlayStyle('dot', {
-        width: '30%',
-        height: '30%',
-        borderRadius: 100,
-        backgroundColor: activeTheme.dot || 'rgba(0, 0, 0, 0.5)',
-      });
-    }
-
-    cachedOverlayStyles.set(cacheKey, styles);
-    return styles;
-  }, [activeTheme, isHighlighted, isLastMoveFrom, isLastMoveTo, isMovePossible, readonly]);
+  // *** OVERLAY STYLES ***
+  // Plain per-square memoization keyed on the theme: recomputes only when this
+  // square re-renders with new state, which is exactly when the styles change.
+  const overlayStyles = useMemo(() => ({
+    highlight: isHighlighted && !readonly ? {
+      backgroundColor: activeTheme.highlighted,
+    } : null,
+    lastMoveFrom: isLastMoveFrom ? {
+      backgroundColor: activeTheme.moveFrom,
+      opacity: 0.7,
+    } : null,
+    lastMoveTo: isLastMoveTo ? {
+      backgroundColor: activeTheme.moveTo,
+      opacity: 0.4,
+    } : null,
+    dot: isMovePossible && !readonly ? {
+      width: '30%',
+      height: '30%',
+      borderRadius: 100,
+      backgroundColor: activeTheme.dot || 'rgba(0, 0, 0, 0.5)',
+    } : null,
+  }), [activeTheme, isHighlighted, isLastMoveFrom, isLastMoveTo, isMovePossible, readonly]);
 
   // *** STABLE CALLBACKS ***
   const handlePress = useCallback(() => {
@@ -648,14 +604,5 @@ const styles = StyleSheet.create({
     borderColor: '#E0E0E0',
   },
 });
-
-// Clear cache periodically to prevent memory leaks
-if (typeof setInterval !== 'undefined') {
-  setInterval(() => {
-    if (cachedOverlayStyles.size > 100) {
-      cachedOverlayStyles.clear();
-    }
-  }, 60000); // Clear every minute if cache grows too large
-}
 
 export default Square;
