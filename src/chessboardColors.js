@@ -184,3 +184,118 @@ export const chessboardThemes = {
   };
   
   export default chessboardThemes;
+  // ==========================================================================
+  // BOARD THEME REGISTRY — themes as a catalogue a host app can sell
+  //
+  // `chessboardThemes` above is the bundled set and stays exactly what it was.
+  // What is new is that a host app can add its own themes at runtime, tag each
+  // one with a tier ('free' | 'ad' | 'pro'), and read one catalogue that drives
+  // both the board and the store screen. Before this, adding a paid theme meant
+  // maintaining a parallel table in the app and hoping the two stayed in sync —
+  // which is exactly how a paid theme ends up rendering as the default.
+  //
+  // Surface fields (all optional, all ignored by themes that do not set them):
+  //
+  //   lightTexture / darkTexture  image source drawn over the square colour.
+  //                               This is what makes wood, marble and slate look
+  //                               like materials instead of two flat browns, and
+  //                               it is the single biggest visual upgrade a paid
+  //                               theme can offer.
+  //   textureOpacity              0..1, default 1.
+  //   boardImage                  one image behind the whole 8x8 grid, for
+  //                               themes drawn as a single picture. Squares then
+  //                               usually set their colours to transparent.
+  //   borderColor / borderWidth / borderRadius   the frame around the board.
+  //   coordinateColor             overrides the coordinate label colour, which
+  //                               otherwise comes from `textColors.subtitleText`
+  //                               and is unreadable on a dark wood frame.
+  //   pieceShadow                 true to drop a soft shadow under every piece.
+  // ==========================================================================
+
+  /** Tiers, mirrored from pieceSets.js so a caller can import either. */
+  export const THEME_TIER = { FREE: 'free', AD: 'ad', PRO: 'pro' };
+
+  const THEME_TIERS = new Set(Object.values(THEME_TIER));
+
+  /** Fields that describe the board's surface rather than its colours. */
+  export const SURFACE_KEYS = [
+    'lightTexture', 'darkTexture', 'textureOpacity', 'boardImage',
+    'borderColor', 'borderWidth', 'borderRadius', 'coordinateColor', 'pieceShadow',
+  ];
+
+  /**
+   * Normalise a theme definition. Returns null when it could not render — a bad
+   * entry in a host app's catalogue must cost that entry, not the board.
+   */
+  export const defineBoardTheme = (def) => {
+    const key = typeof def?.key === 'string' ? def.key.trim() : (
+      typeof def?.apiKey === 'string' ? def.apiKey.trim() : ''
+    );
+    if (!key) return null;
+
+    const base = chessboardThemes[def?.extends] || {};
+    const merged = { ...base, ...def };
+    if (!isValidTheme(merged)) return null;
+
+    const surface = {};
+    for (const k of SURFACE_KEYS) {
+      if (merged[k] !== undefined) surface[k] = merged[k];
+    }
+
+    return {
+      ...merged,
+      ...surface,
+      key,
+      apiKey: key,
+      name: typeof merged.name === 'string' && merged.name.trim() ? merged.name.trim() : key,
+      tier: THEME_TIERS.has(def?.tier) ? def.tier : THEME_TIER.FREE,
+      meta: def?.meta && typeof def.meta === 'object' ? def.meta : {},
+    };
+  };
+
+  const themeRegistry = new Map(
+    Object.entries(chessboardThemes)
+      .map(([key, theme]) => [key, defineBoardTheme({ ...theme, key, tier: THEME_TIER.FREE })])
+      .filter(([, theme]) => theme !== null)
+  );
+
+  /** Add (or replace) a theme. Idempotent. Returns the stored definition or null. */
+  export const registerBoardTheme = (def) => {
+    const normalized = defineBoardTheme(def);
+    if (!normalized) return null;
+    themeRegistry.set(normalized.key, normalized);
+    return normalized;
+  };
+
+  /** Register several at once; returns the ones that were accepted. */
+  export const registerBoardThemes = (defs) =>
+    (Array.isArray(defs) ? defs : []).map(registerBoardTheme).filter(Boolean);
+
+  /** Remove a registered theme. A bundled one cannot be removed. */
+  export const unregisterBoardTheme = (key) => {
+    if (Object.prototype.hasOwnProperty.call(chessboardThemes, key)) return false;
+    return themeRegistry.delete(key);
+  };
+
+  /**
+   * The whole catalogue, for a store screen.
+   * @param {{tier?: string}} [opts]
+   */
+  export const getBoardThemeCatalog = ({ tier = null } = {}) => {
+    const all = [...themeRegistry.values()];
+    return tier ? all.filter((t) => t.tier === tier) : all;
+  };
+
+  /**
+   * Resolve whatever was passed as `boardTheme` into something renderable:
+   * a registered key, a definition object, or null for the default.
+   *
+   * An unknown key falls back to the default rather than to nothing — a player
+   * whose paid theme failed to load should see a board, not a blank square grid.
+   */
+  export const resolveBoardTheme = (value) => {
+    if (value == null) return DEFAULT_BOARD_THEME;
+    if (typeof value === 'string') return themeRegistry.get(value) || DEFAULT_BOARD_THEME;
+    if (typeof value === 'object' && isValidTheme(value)) return value;
+    return DEFAULT_BOARD_THEME;
+  };

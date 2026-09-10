@@ -19,8 +19,47 @@ export {
   isValidTheme,
   createCustomTheme,
   themeCategories,
-  getThemeAccessibility
+  getThemeAccessibility,
+  DEFAULT_BOARD_THEME
 } from './src/chessboardColors';
+
+// ============================================================================
+// SELLABLE COSMETICS — board-theme registry, piece sets, and the tier helpers
+// that let one catalogue drive both the board and a store screen.
+// ============================================================================
+export {
+  THEME_TIER,
+  SURFACE_KEYS,
+  defineBoardTheme,
+  registerBoardTheme,
+  registerBoardThemes,
+  unregisterBoardTheme,
+  getBoardThemeCatalog,
+  resolveBoardTheme
+} from './src/chessboardColors';
+
+export {
+  PIECE_KEYS,
+  TIER,
+  DEFAULT_PIECE_STYLE,
+  DEFAULT_PIECE_SET,
+  DEFAULT_PIECE_SET_KEY,
+  isValidPieceImages,
+  definePieceSet,
+  registerPieceSet,
+  registerPieceSets,
+  unregisterPieceSet,
+  getPieceSet,
+  getAvailablePieceSets,
+  resolvePieceSet
+} from './src/pieceSets';
+
+export {
+  access,
+  isLocked,
+  summarize,
+  partition
+} from './src/entitlements';
 
 // ============================================================================
 // UTILITY FUNCTIONS - Lightweight

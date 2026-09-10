@@ -5,6 +5,61 @@ All notable changes to `dawikk-chessboard` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0]
+
+### Added — sellable cosmetics
+
+The board could be repainted but not re-dressed: the twelve piece images were
+`require()`d inside `Square.js`, so a host app could change every square colour
+and the pieces stayed the same. For an app that monetises appearance that was
+the wrong half to have locked — a palette is four colours, a piece set is a
+visibly different product.
+
+- **Piece sets (`pieceSet` prop, `src/pieceSets.js`).** A registry. Pass a
+  registered key (`pieceSet="marble"`), a full definition, a bare
+  `{wk, wq, …}` image map, or nothing for the bundled set. `registerPieceSet`,
+  `registerPieceSets`, `unregisterPieceSet`, `getPieceSet`,
+  `getAvailablePieceSets`, `resolvePieceSet`, `definePieceSet`,
+  `isValidPieceImages`.
+  - Per-set `style`: `scale`, `shadow`, `tint`. Defaults reproduce the previous
+    rendering exactly.
+  - An unknown key or a broken map falls back to the bundled set rather than to
+    an empty board, and says so via `resolvePieceSet(...).fallback`.
+  - A set missing one glyph falls back **per piece**, so the gap is visible
+    rather than invisible.
+- **Board-theme registry (`src/chessboardColors.js`).** `registerBoardTheme`,
+  `registerBoardThemes`, `unregisterBoardTheme`, `getBoardThemeCatalog`,
+  `resolveBoardTheme`, `defineBoardTheme`. A definition may `extends` a bundled
+  theme and override only what differs. `boardTheme` now also accepts a
+  registered **key**, so a host app can store `'walnut'` instead of a colour
+  object.
+- **Surface fields on a board theme**, all optional and all ignored by themes
+  that do not set them: `lightTexture`, `darkTexture`, `textureOpacity`,
+  `boardImage`, `borderColor`, `borderWidth`, `borderRadius`,
+  `coordinateColor`, `pieceShadow`. This is what turns two flat browns into
+  walnut — the single biggest visual upgrade a paid theme can offer, and it
+  needed no change at the call site.
+- **Tier metadata + `src/entitlements.js`.** Every catalogue entry carries
+  `tier: 'free' | 'ad' | 'pro'`, and `access(key, entry, {isPremium,
+  unlockedKeys})` answers `'open' | 'ad' | 'pro'` for board themes and piece
+  sets alike. `isLocked`, `summarize` and `partition` build a store screen from
+  the same catalogue the board renders. The library enforces nothing — it does
+  not know what anyone paid for — it only stops the app and the board keeping
+  two lists that drift.
+  - **Already unlocked wins over the tier.** Somebody who earned a set with an
+    ad keeps it whatever tier it is moved into later.
+
+### Compatibility
+
+Fully backwards compatible. Every new prop defaults to the previous behaviour,
+`chessboardThemes` is unchanged, and `<Square />` rendered directly without a
+piece set still draws the bundled art.
+
+### Tests
+
+`tests/pieceSets.test.js`, `tests/entitlements.test.js`,
+`tests/boardThemes.test.js` — 65 tests total with the existing suites.
+
 ## [0.2.5]
 
 ### Added / Now actually implemented

@@ -4,8 +4,14 @@ import { ForwardRefExoticComponent, RefAttributes, ComponentType } from 'react';
 // THEME TYPES
 // ============================================================================
 
+export type ImageSource = number | { uri: string; width?: number; height?: number };
+
+/** How a cosmetic item can be had. The library never enforces these. */
+export type Tier = 'free' | 'ad' | 'pro';
+
 export interface BoardTheme {
   apiKey?: string;
+  key?: string;
   name?: string;
   light: string;
   dark: string;
@@ -17,7 +23,62 @@ export interface BoardTheme {
   hintGlow?: string;
   hintLightBg?: string;
   hintDarkBg?: string;
+
+  // Surface — what turns two flat colours into a material. All optional.
+  lightTexture?: ImageSource;
+  darkTexture?: ImageSource;
+  textureOpacity?: number;
+  boardImage?: ImageSource;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  coordinateColor?: string;
+  pieceShadow?: boolean;
+
+  // Catalogue
+  tier?: Tier;
+  meta?: Record<string, unknown>;
+  /** Only on definitions passed to registerBoardTheme: inherit from a bundled theme. */
+  extends?: string;
 }
+
+export type PieceKey =
+  | 'wk' | 'wq' | 'wr' | 'wb' | 'wn' | 'wp'
+  | 'bk' | 'bq' | 'br' | 'bb' | 'bn' | 'bp';
+
+export type PieceImages = Record<PieceKey, ImageSource>;
+
+export interface PieceStyle {
+  /** Share of the square the piece occupies. Default 0.85. */
+  scale?: number;
+  /** Soft drop shadow under every piece. Default false. */
+  shadow?: boolean;
+  /** tintColor, for single-colour glyph sets. Default null. */
+  tint?: string | null;
+}
+
+export interface PieceSetDefinition {
+  key: string;
+  name?: string;
+  images: PieceImages;
+  tier?: Tier;
+  style?: PieceStyle;
+  meta?: Record<string, unknown>;
+}
+
+export interface ResolvedPieceSet extends Required<Omit<PieceSetDefinition, 'style' | 'meta'>> {
+  style: Required<PieceStyle>;
+  meta: Record<string, unknown>;
+  /** True when the requested set could not be resolved and the bundled one is being drawn. */
+  fallback: boolean;
+}
+
+export interface EntitlementContext {
+  isPremium?: boolean;
+  unlockedKeys?: string[] | Set<string>;
+}
+
+export type AccessState = 'open' | 'ad' | 'pro';
 
 /**
  * Text colors consumed by the components. Only `subtitleText` (coordinate
@@ -103,10 +164,17 @@ export interface ChessboardProps {
   hiddenSquares?: HiddenSquares | null;
   onBlindSelect?: (square: string) => void;
 
-  // Standalone theming props
-  boardTheme?: BoardTheme | null;
+  // Standalone theming props. `boardTheme` also accepts a registered theme key.
+  boardTheme?: BoardTheme | string | null;
   textColors?: TextColors | null;
   colors?: ThemeColors | null;
+
+  /**
+   * Which piece art to draw: a registered key, a full definition, a bare
+   * `{wk, wq, …}` image map, or null for the bundled set. Unknown keys fall
+   * back to the bundled set rather than to an empty board.
+   */
+  pieceSet?: string | PieceSetDefinition | PieceImages | null;
 }
 
 export interface ChessboardRef {
@@ -254,3 +322,53 @@ export declare const ThemeUtils: {
 // ============================================================================
 
 export default Chessboard;
+
+// ============================================================================
+// SELLABLE COSMETICS
+// ============================================================================
+
+export declare const THEME_TIER: { FREE: 'free'; AD: 'ad'; PRO: 'pro' };
+export declare const TIER: { FREE: 'free'; AD: 'ad'; PRO: 'pro' };
+export declare const SURFACE_KEYS: string[];
+export declare const PIECE_KEYS: PieceKey[];
+export declare const DEFAULT_PIECE_STYLE: Required<PieceStyle>;
+export declare const DEFAULT_PIECE_SET: ResolvedPieceSet;
+export declare const DEFAULT_PIECE_SET_KEY: string;
+export declare const DEFAULT_BOARD_THEME: BoardTheme;
+
+export declare function defineBoardTheme(def: BoardTheme & { key?: string }): BoardTheme | null;
+export declare function registerBoardTheme(def: BoardTheme & { key?: string }): BoardTheme | null;
+export declare function registerBoardThemes(defs: Array<BoardTheme & { key?: string }>): BoardTheme[];
+export declare function unregisterBoardTheme(key: string): boolean;
+export declare function getBoardThemeCatalog(opts?: { tier?: Tier }): BoardTheme[];
+export declare function resolveBoardTheme(value: BoardTheme | string | null): BoardTheme;
+
+export declare function isValidPieceImages(images: unknown): boolean;
+export declare function definePieceSet(def: PieceSetDefinition): ResolvedPieceSet | null;
+export declare function registerPieceSet(def: PieceSetDefinition): ResolvedPieceSet | null;
+export declare function registerPieceSets(defs: PieceSetDefinition[]): ResolvedPieceSet[];
+export declare function unregisterPieceSet(key: string): boolean;
+export declare function getPieceSet(key: string): ResolvedPieceSet | null;
+export declare function getAvailablePieceSets(opts?: { tier?: Tier }): ResolvedPieceSet[];
+export declare function resolvePieceSet(
+  value: string | PieceSetDefinition | PieceImages | null
+): ResolvedPieceSet;
+
+export declare function access(
+  key: string,
+  entry: { tier?: Tier } | null | undefined,
+  ctx?: EntitlementContext
+): AccessState;
+export declare function isLocked(
+  key: string,
+  entry: { tier?: Tier } | null | undefined,
+  ctx?: EntitlementContext
+): boolean;
+export declare function summarize(
+  entries: Array<[string, { tier?: Tier }]> | Array<{ key: string; tier?: Tier }>,
+  ctx?: EntitlementContext
+): { open: number; ad: number; pro: number; locked: number; total: number };
+export declare function partition(
+  entries: Array<[string, { tier?: Tier }]> | Array<{ key: string; tier?: Tier }>,
+  ctx?: EntitlementContext
+): { open: unknown[]; ad: unknown[]; pro: unknown[] };

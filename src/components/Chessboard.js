@@ -4,7 +4,8 @@ import {
   View, 
   StyleSheet, 
   Vibration, 
-  Text
+  Text,
+  Image
 } from 'react-native';
 import { Chess } from 'chess.js';
 import { RFValue } from "react-native-responsive-fontsize";
@@ -13,7 +14,8 @@ import Square from './Square';
 import PromotionOverlay from './PromotionOverlay';
 import BoardLoadingSquare from './BoardLoadingSquare';
 import Arrow from './Arrow';
-import { DEFAULT_BOARD_THEME } from '../chessboardColors';
+import { DEFAULT_BOARD_THEME, resolveBoardTheme } from '../chessboardColors';
+import { resolvePieceSet } from '../pieceSets';
 import {
   transformBoardArray,
   getSquareNotation,
@@ -189,7 +191,9 @@ const OptimizedBoardRow = React.memo(({
   highlightedSquares,
   blindfoldMode,
   hiddenSquares,
-  onBlindSelect
+  onBlindSelect,
+  pieceImages,
+  pieceStyle
 }) => {
   const squareNotations = useMemo(() => {
     return Array.from({ length: 8 }, (_, colIndex) =>
@@ -231,6 +235,8 @@ const OptimizedBoardRow = React.memo(({
             customHighlightColor={customHighlight?.color}
             showToken={isHidden}
             onBlindSelect={onBlindSelect}
+            pieceImages={pieceImages}
+            pieceStyle={pieceStyle}
           />
         );
       })}
@@ -270,12 +276,38 @@ const SmoothChessboard = forwardRef((props, ref) => {
     // validated — every drop simply fires onMove and moves the piece locally.
     skipValidation = false,
     customBoardArray = null,
+    // Which piece art to draw. A registered key ('marble'), a full definition,
+    // a bare {wk, wq, …} image map, or null for the bundled set. Unknown keys
+    // fall back to the bundled set rather than to an empty board — see
+    // ../pieceSets.js.
+    pieceSet = null,
   } = props;
 
   const skipMode = !!skipValidation;
 
-  const activeBoardTheme = boardTheme || DEFAULT_BOARD_THEME;
+  // `boardTheme` now also accepts a registered theme key, so a host app can
+  // store 'walnut' rather than a colour object and let the registry resolve it.
+  const activeBoardTheme = useMemo(
+    () => (boardTheme ? resolveBoardTheme(boardTheme) : DEFAULT_BOARD_THEME),
+    [boardTheme]
+  );
   const activeTextColors = textColors || DEFAULT_TEXT_COLORS;
+
+  // Resolved once per render and passed down by identity, which is what keeps
+  // Square's memo comparator a pointer compare.
+  const activePieceSet = useMemo(() => resolvePieceSet(pieceSet), [pieceSet]);
+
+  // The frame around the board. A paid theme is usually a surface plus a frame;
+  // without the frame the texture stops at a hard edge and reads as a screenshot.
+  const boardFrameStyle = useMemo(() => ({
+    borderRadius: activeBoardTheme.borderRadius ?? 4,
+    borderWidth: activeBoardTheme.borderWidth ?? 0,
+    borderColor: activeBoardTheme.borderColor ?? 'transparent',
+  }), [activeBoardTheme]);
+
+  // Coordinate labels sit outside the board, so a dark frame makes the host's
+  // own subtitle colour unreadable. A theme may override it.
+  const coordinateColor = activeBoardTheme.coordinateColor || activeTextColors.subtitleText;
 
   const [boardState, dispatch] = useReducer(boardReducer, {
     selectedSquare: null,
@@ -778,7 +810,7 @@ const SmoothChessboard = forwardRef((props, ref) => {
                   <View style={styles.rankLabels}>
                     {ranks.map((rank, index) => (
                       <View key={`rank-${index}`} style={styles.rankLabelItem}>
-                        <Text style={[styles.coordinateText, { color: activeTextColors.subtitleText }]}>
+                        <Text style={[styles.coordinateText, { color: coordinateColor }]}>
                           {rank}
                         </Text>
                       </View>
@@ -789,9 +821,20 @@ const SmoothChessboard = forwardRef((props, ref) => {
               
               <View style={styles.boardWrapper}>
                 <View 
-                  style={styles.boardContainer}
+                  style={[styles.boardContainer, boardFrameStyle]}
                   onLayout={handleBoardLayout}
                 >
+                  {/* A theme drawn as one picture rather than 64 squares. The
+                      squares above it usually set transparent colours, so this
+                      has to be the first child. */}
+                  {!!activeBoardTheme.boardImage && (
+                    <Image
+                      source={activeBoardTheme.boardImage}
+                      style={StyleSheet.absoluteFill}
+                      resizeMode="cover"
+                      pointerEvents="none"
+                    />
+                  )}
                   <View style={styles.board}>
                     {isLoading ? (
                       Array.from({ length: 8 }, (_, rowIndex) => (
@@ -819,6 +862,8 @@ const SmoothChessboard = forwardRef((props, ref) => {
                           blindfoldMode={blindfoldMode}
                           hiddenSquares={hiddenSquares}
                           onBlindSelect={onBlindSelect}
+                          pieceImages={activePieceSet.images}
+                          pieceStyle={activePieceSet.style}
                         />
                       ))
                     )}
@@ -835,7 +880,7 @@ const SmoothChessboard = forwardRef((props, ref) => {
                 <View style={styles.fileLabels}>
                   {files.map((file, index) => (
                     <View key={`file-${index}`} style={styles.fileLabelItem}>
-                      <Text style={[styles.coordinateText, { color: activeTextColors.subtitleText }]}>
+                      <Text style={[styles.coordinateText, { color: coordinateColor }]}>
                         {file}
                       </Text>
                     </View>

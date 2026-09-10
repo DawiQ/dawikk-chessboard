@@ -3,22 +3,15 @@ import { View, StyleSheet, Image, Pressable, Animated } from 'react-native';
 import { PanGestureHandler } from 'react-native-gesture-handler';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_BOARD_THEME } from '../chessboardColors';
+import { DEFAULT_PIECE_SET, DEFAULT_PIECE_STYLE } from '../pieceSets';
 
-// *** PIECE IMAGES - Cache references ***
-const PIECES = {
-  br: require('../../assets/br.png'),
-  bp: require('../../assets/bp.png'),
-  bn: require('../../assets/bn.png'),
-  bb: require('../../assets/bb.png'),
-  bq: require('../../assets/bq.png'),
-  bk: require('../../assets/bk.png'),
-  wr: require('../../assets/wr.png'),
-  wp: require('../../assets/wp.png'),
-  wn: require('../../assets/wn.png'),
-  wb: require('../../assets/wb.png'),
-  wq: require('../../assets/wq.png'),
-  wk: require('../../assets/wk.png'),
-};
+// *** PIECE IMAGES ***
+// The twelve requires used to live here, which made the pieces the one part of
+// the board a host app could not change. They are the bundled set in
+// ../pieceSets.js now, and the resolved set arrives as a prop — see Chessboard's
+// `pieceSet`. This constant is only the fallback for a Square rendered without
+// one (a host app calling <Square /> directly still works unchanged).
+const PIECES = DEFAULT_PIECE_SET.images;
 
 // *** TOKEN COMPONENT FOR BLINDFOLD MODE ***
 const TokenComponent = memo(() => {
@@ -248,13 +241,23 @@ const CircleIndicator = memo(() => {
 CircleIndicator.displayName = 'CircleIndicator';
 
 // *** STATIC PIECE IMAGE COMPONENT ***
-const PieceImage = memo(({ pieceType }) => {
-  const pieceSource = PIECES[pieceType];
+const PieceImage = memo(({ pieceType, images = PIECES, pieceStyle = DEFAULT_PIECE_STYLE }) => {
+  // Falls back to the bundled art per PIECE, not per set: a custom set missing
+  // one glyph renders eleven of its own pieces and one classic one, which is
+  // visibly wrong on purpose. An invisible piece is not.
+  const pieceSource = images?.[pieceType] || PIECES[pieceType];
   if (!pieceSource) return null;
+
+  const size = `${Math.round((pieceStyle?.scale ?? DEFAULT_PIECE_STYLE.scale) * 100)}%`;
 
   return (
     <Image
-      style={styles.pieceImage}
+      style={[
+        styles.pieceImage,
+        { width: size, height: size },
+        pieceStyle?.shadow && styles.pieceShadow,
+        pieceStyle?.tint ? { tintColor: pieceStyle.tint } : null,
+      ]}
       source={pieceSource}
       resizeMode="contain"
     />
@@ -264,13 +267,15 @@ const PieceImage = memo(({ pieceType }) => {
 PieceImage.displayName = 'PieceImage';
 
 // *** PIECE COMPONENT - Optimized ***
-const PieceComponent = memo(({ piece, onGestureEvent, onHandlerStateChange, onPress, readonly }) => {
+const PieceComponent = memo(({
+  piece, onGestureEvent, onHandlerStateChange, onPress, readonly, images, pieceStyle,
+}) => {
   const pieceType = `${piece.color}${piece.type.toLowerCase()}`;
 
   if (readonly) {
     return (
       <View style={styles.pieceContainer}>
-        <PieceImage pieceType={pieceType} />
+        <PieceImage pieceType={pieceType} images={images} pieceStyle={pieceStyle} />
       </View>
     );
   }
@@ -282,7 +287,7 @@ const PieceComponent = memo(({ piece, onGestureEvent, onHandlerStateChange, onPr
       onActivated={onPress}
     >
       <View style={styles.pieceContainer}>
-        <PieceImage pieceType={pieceType} />
+        <PieceImage pieceType={pieceType} images={images} pieceStyle={pieceStyle} />
       </View>
     </PanGestureHandler>
   );
@@ -307,15 +312,33 @@ const Square = memo(({
   isCircled = false,
   readonly = false,
   boardTheme = null,
-  
+
   // *** UPDATED PROPS ***
   customHighlightColor = null, // Custom highlight color for this square
   showToken = false, // Show token instead of piece (blindfold mode)
   onBlindSelect = null, // Callback for blind square selection
+
+  // *** PIECE SET *** resolved by Chessboard; see ../pieceSets.js
+  pieceImages = null,
+  pieceStyle = null,
 }) => {
-  
+
   const activeTheme = boardTheme || DEFAULT_BOARD_THEME;
   const isBlack = (row + col) % 2 !== 0;
+
+  // A shadow set on the theme applies to every set that has not asked for one
+  // itself, so "wood board, pieces lifted off it" is a theme decision and does
+  // not need a matching piece set.
+  const activePieceStyle = useMemo(() => {
+    const base = pieceStyle || DEFAULT_PIECE_STYLE;
+    if (activeTheme.pieceShadow && !base.shadow) return { ...base, shadow: true };
+    return base;
+  }, [pieceStyle, activeTheme.pieceShadow]);
+
+  // The material overlay: an image drawn over the square's flat colour. This is
+  // what a paid "marble" or "walnut" theme actually is — the colours below stay
+  // as the fallback for the moment before the texture decodes.
+  const texture = isBlack ? activeTheme.darkTexture : activeTheme.lightTexture;
 
   // *** UPDATED: Check if this square should be hidden ***
   // Only show token if there's actually a piece AND it should be hidden
@@ -395,6 +418,19 @@ const Square = memo(({
         { backgroundColor }
       ]}
     >
+      {/* Material overlay, under every state overlay so a highlight still reads. */}
+      {!!texture && !customHighlightColor && (
+        <Image
+          source={texture}
+          style={[
+            styles.overlay,
+            { zIndex: 0, opacity: activeTheme.textureOpacity ?? 1 },
+          ]}
+          resizeMode="cover"
+          pointerEvents="none"
+        />
+      )}
+
       {/* Only render overlays if they exist */}
       {overlayStyles.lastMoveFrom && (
         <View style={[styles.overlay, overlayStyles.lastMoveFrom]} />
@@ -417,6 +453,8 @@ const Square = memo(({
             onHandlerStateChange={handleHandlerStateChange}
             onPress={handlePress}
             readonly={readonly}
+            images={pieceImages}
+            pieceStyle={activePieceStyle}
           />
         )
       )}
@@ -471,7 +509,12 @@ const Square = memo(({
     prevProps.col !== nextProps.col ||
     prevProps.square !== nextProps.square ||
     prevProps.readonly !== nextProps.readonly ||
-    prevProps.boardTheme !== nextProps.boardTheme
+    prevProps.boardTheme !== nextProps.boardTheme ||
+    // Both are resolved once per <Chessboard /> render and passed down by
+    // identity, so this is a pointer compare — but without it, switching piece
+    // set repaints nothing until some other prop happens to change.
+    prevProps.pieceImages !== nextProps.pieceImages ||
+    prevProps.pieceStyle !== nextProps.pieceStyle
   ) {
     return false;
   }
@@ -518,6 +561,13 @@ const styles = StyleSheet.create({
   pieceImage: {
     width: '85%',
     height: '85%',
+  },
+  pieceShadow: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 3,
+    elevation: 4,
   },
   dotContainer: {
     position: 'absolute',

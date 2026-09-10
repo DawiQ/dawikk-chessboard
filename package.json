@@ -1,7 +1,7 @@
 {
     "name": "dawikk-chessboard",
-    "version": "0.2.5",
-    "description": "A highly optimized, feature-rich React Native chessboard component with gesture support, animations, customizable themes, and standalone mode support",
+    "version": "0.3.0",
+    "description": "A highly optimized, feature-rich React Native chessboard component with gesture support, animations, sellable board themes and piece sets, and standalone mode support",
     "main": "index.js",
     "types": "index.d.ts",
     "scripts": {
@@ -11,7 +11,10 @@
         "testEnvironment": "node",
         "testMatch": [
             "**/tests/**/*.test.js"
-        ]
+        ],
+        "moduleNameMapper": {
+            "\\.(png|jpg|jpeg|gif|webp|svg)$": "<rootDir>/tests/fileMock.js"
+        }
     },
     "keywords": [
         "chess",
@@ -27,7 +30,10 @@
         "themes",
         "customizable",
         "educational",
-        "puzzles"
+        "puzzles",
+        "piece-sets",
+        "monetization",
+        "skins"
     ],
     "author": {
         "name": "Dawid Wrzesinski (Dawikk)",
@@ -79,7 +85,9 @@
     },
     "config": {
         "react-native": {
-            "assets": ["./assets/"]
+            "assets": [
+                "./assets/"
+            ]
         }
     }
 }

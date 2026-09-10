@@ -87,7 +87,7 @@ export default function ChessGame() {
 | `bestMove` | string | null | Best move hint (e.g., "e2e4") |
 | `lastMoveFrom` | string | null | Highlight last move from square |
 | `lastMoveTo` | string | null | Highlight last move to square |
-| `boardTheme` | BoardTheme | green theme | Board color theme |
+| `boardTheme` | BoardTheme \| string | green theme | Board colours + surface. Accepts a registered theme key since v0.3.0 |
 | `showCoordinates` | boolean | true | Show file and rank labels |
 | `showArrows` | boolean | true | Enable arrow display |
 | `readonly` | boolean | false | Disable piece interaction |
@@ -99,6 +99,7 @@ export default function ChessGame() {
 | **NEW** `hiddenSquares` | Set \| "all" | null | Squares to hide in blindfold mode |
 | **NEW** `onBlindSelect` | function | null | Callback for blind square selection |
 | **NEW** `customBoardArray` | Array | null | Custom board array for skipValidation mode |
+| **v0.3.0** `pieceSet` | string \| object | null | Piece art: a registered key, a definition, or a `{wk, wq, …}` image map |
 
 ## New Features (v0.2.0)
 
@@ -280,6 +281,99 @@ const customTheme = {
   boardTheme={customTheme}
 />
 ```
+
+## Piece sets and sellable themes (v0.3.0)
+
+Board colours and piece art are two catalogues with the same shape: an entry has
+a key, a name, a `tier`, and enough data to render. The library carries the
+catalogue and renders from it; it never decides who is entitled to what.
+
+### Registering a piece set
+
+```javascript
+import { registerPieceSet, TIER } from 'dawikk-chessboard';
+
+registerPieceSet({
+  key: 'marble',
+  name: 'Marble',
+  tier: TIER.PRO,             // 'free' | 'ad' | 'pro'
+  images: {
+    wk: require('./pieces/marble/wk.png'), wq: require('./pieces/marble/wq.png'),
+    wr: require('./pieces/marble/wr.png'), wb: require('./pieces/marble/wb.png'),
+    wn: require('./pieces/marble/wn.png'), wp: require('./pieces/marble/wp.png'),
+    bk: require('./pieces/marble/bk.png'), bq: require('./pieces/marble/bq.png'),
+    br: require('./pieces/marble/br.png'), bb: require('./pieces/marble/bb.png'),
+    bn: require('./pieces/marble/bn.png'), bp: require('./pieces/marble/bp.png'),
+  },
+  style: { scale: 0.88, shadow: true },
+  meta: { sku: 'pieces_marble' },   // anything your store needs
+});
+
+<Chessboard fen={fen} onMove={onMove} pieceSet="marble" />
+```
+
+`pieceSet` also accepts a full definition object or a bare `{wk, wq, …}` map, so
+a set downloaded at runtime (remote `{uri}` sources) needs no registration.
+An unknown key falls back to the bundled set rather than to an empty board —
+`resolvePieceSet(value).fallback` tells you it happened.
+
+### A theme that looks like a material
+
+The surface fields are what make a paid theme worth paying for. All optional:
+
+```javascript
+import { registerBoardTheme, TIER } from 'dawikk-chessboard';
+
+registerBoardTheme({
+  key: 'walnut',
+  name: 'Walnut',
+  extends: 'wood',                        // inherit colours, override the rest
+  tier: TIER.PRO,
+  lightTexture: require('./boards/walnut-light.png'),
+  darkTexture: require('./boards/walnut-dark.png'),
+  textureOpacity: 0.9,
+  borderColor: '#3A2A18',
+  borderWidth: 6,
+  borderRadius: 8,
+  coordinateColor: '#E8D9C0',
+  pieceShadow: true,                      // applies to whichever set is on
+});
+
+<Chessboard fen={fen} onMove={onMove} boardTheme="walnut" pieceSet="marble" />
+```
+
+| Field | Effect |
+| --- | --- |
+| `lightTexture` / `darkTexture` | Image drawn over each square's flat colour |
+| `textureOpacity` | 0..1, default 1 |
+| `boardImage` | One image behind the whole 8×8 grid |
+| `borderColor` / `borderWidth` / `borderRadius` | The frame around the board |
+| `coordinateColor` | Coordinate labels, which sit outside the frame |
+| `pieceShadow` | Soft shadow under every piece, whatever set is active |
+
+### Driving a store screen from the same catalogue
+
+```javascript
+import {
+  getBoardThemeCatalog, getAvailablePieceSets, access, summarize,
+} from 'dawikk-chessboard';
+
+const ctx = { isPremium, unlockedKeys };          // your app's state
+
+const items = [...getBoardThemeCatalog(), ...getAvailablePieceSets()];
+const counts = summarize(items, ctx);             // { open, ad, pro, locked, total }
+
+items.map((item) => {
+  switch (access(item.key, item, ctx)) {
+    case 'open': return <Tile item={item} onPress={apply} />;
+    case 'ad':   return <Tile item={item} badge="Watch an ad" onPress={watchAd} />;
+    case 'pro':  return <Tile item={item} badge="Pro" onPress={openPaywall} />;
+  }
+});
+```
+
+`access()` checks `unlockedKeys` **before** the tier, so an item somebody already
+earned stays theirs even after you move it into the Pro tier.
 
 ## Advanced Features
 
